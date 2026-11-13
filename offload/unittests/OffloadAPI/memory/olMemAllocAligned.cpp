@@ -8,10 +8,12 @@
 
 #include "../common/Properties.hpp"
 #include <OffloadAPI.h>
-#include <gtest/gtest.h>
-
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <limits>
+#include <string>
+#include <thread>
+#include <vector>
 
 using olMemAllocAlignedTest = OffloadDeviceTest;
 OFFLOAD_TESTS_INSTANTIATE_DEVICE_FIXTURE(olMemAllocAlignedTest);
@@ -210,5 +212,99 @@ TEST_P(olMemAllocAlignedTypesTest, SuccessMemcpyDiferentAlignments) {
     }
 
     ASSERT_SUCCESS(olMemFree(Context, Alloc));
+  }
+}
+
+// `Size == 0` is rejected by both aligned allocators.
+TEST_P(olMemAllocAlignedTest, InvalidSizeZero) {
+  void *Alloc = nullptr;
+  ASSERT_ERROR(OL_ERRC_INVALID_SIZE,
+               olMemAllocAligned(Context, Device, OL_ALLOC_TYPE_DEVICE, 0,
+                                 DefaultAlignment, &Alloc));
+  ASSERT_ERROR(
+      OL_ERRC_INVALID_SIZE,
+      olMemAllocAlignedHost(Context, Device, 0, DefaultAlignment, &Alloc));
+}
+
+// A device that does not belong to the context is rejected. The host device
+// is never part of the contexts created by the fixture.
+TEST_P(olMemAllocAlignedTest, InvalidDeviceNotInContext) {
+  void *Alloc = nullptr;
+  ASSERT_ERROR(OL_ERRC_INVALID_DEVICE,
+               olMemAllocAligned(Context, Host, OL_ALLOC_TYPE_DEVICE, 1024,
+                                 DefaultAlignment, &Alloc));
+  ASSERT_ERROR(
+      OL_ERRC_INVALID_DEVICE,
+      olMemAllocAlignedHost(Context, Host, 1024, DefaultAlignment, &Alloc));
+}
+
+// `Alignment` must be non-zero for the host variant as well.
+TEST_P(olMemAllocAlignedTest, InvalidAlignmentZeroHost) {
+  void *Alloc = nullptr;
+  ASSERT_ERROR(OL_ERRC_INVALID_ARGUMENT,
+               olMemAllocAlignedHost(Context, Device, 1024, 0, &Alloc));
+}
+
+// `Alignment` must be a power of two for the host variant as well.
+TEST_P(olMemAllocAlignedTest, InvalidAlignmentNotAPowerOfTwoHost) {
+  void *Alloc = nullptr;
+  ASSERT_ERROR(OL_ERRC_INVALID_ARGUMENT,
+               olMemAllocAlignedHost(Context, Device, 1024, 3, &Alloc));
+}
+
+// The returned address is a multiple of `Alignment`, for sizes served from
+// the pool and for sizes above the pool threshold, unless the backend reports
+// the alignment as unsupported.
+TEST_P(olMemAllocAlignedTypesTest, SuccessAlignmentBelowAndAboveThreshold) {
+  for (size_t Size : {size_t(100), size_t(64 * 1024)}) {
+    for (size_t Alignment : {size_t(16), size_t(256), size_t(4096)}) {
+      SCOPED_TRACE("size: " + std::to_string(Size) +
+                   ", alignment: " + std::to_string(Alignment));
+      void *Alloc = nullptr;
+      ol_result_t Status = allocateDeviceOrHost(Size, Alignment, &Alloc);
+      // A backend may reject an alignment it cannot provide; CUDA does so for
+      // 4096.
+      if (Status && Status->Code == OL_ERRC_UNSUPPORTED)
+        continue;
+      ASSERT_SUCCESS(Status);
+      ASSERT_NE(Alloc, nullptr);
+      expectAligned(Alloc, Alignment);
+      ASSERT_SUCCESS(olMemFree(Context, Alloc));
+    }
+  }
+}
+
+// olMemAllocAligned and olMemAllocAlignedHost are thread safe: threads
+// allocate and free on one shared context, below and above the pool threshold.
+TEST_P(olMemAllocAlignedTypesTest, ConcurrentAllocFree) {
+  constexpr size_t NumThreads = 4;
+  struct Result {
+    ol_result_t Status = nullptr;
+    bool BadAlloc = false;
+  };
+  std::vector<Result> Results(NumThreads);
+  std::vector<std::thread> Threads;
+  for (size_t I = 0; I < NumThreads; ++I)
+    Threads.emplace_back([&, I] {
+      Result &R = Results[I];
+      for (size_t Iter = 0; Iter < 25; ++Iter) {
+        size_t Size = (Iter % 2) ? 64 * 1024 : 256;
+        void *Alloc = nullptr;
+        if ((R.Status = allocateDeviceOrHost(Size, 64, &Alloc)))
+          return;
+        if (!Alloc || reinterpret_cast<uintptr_t>(Alloc) % 64 != 0) {
+          R.BadAlloc = true;
+          return;
+        }
+        if ((R.Status = olMemFree(Context, Alloc)))
+          return;
+      }
+    });
+  for (std::thread &T : Threads)
+    T.join();
+
+  for (const Result &R : Results) {
+    ASSERT_SUCCESS(R.Status);
+    ASSERT_FALSE(R.BadAlloc);
   }
 }

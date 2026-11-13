@@ -34,18 +34,28 @@ def ol_memory_register_flag_t : Enum {
 }
 
 def olMemAlloc : Function {
-  let desc = "Creates a memory allocation on the specified device.";
+  let desc = "Allocate device or managed memory.";
   let details = [
-      "The allocation is scoped to `Context` and `Device` must belong to it.",
-      "The returned pointer is aligned to at least `alignof(std::max_align_t)` bytes, regardless of allocation size.",
-      "This function can only be used to create device or managed allocations. To create a host allocation use `olMemAllocHost`."
+      "`olMemAlloc` allocates `Size` bytes on `Device` and stores the "
+      "address in `AllocationOut`.",
+      "The allocation belongs to the context passed as `Context`.",
+      "`Device` must be one of the devices of `Context`.",
+      "`Type` selects a device or a managed allocation. For a host allocation use "
+      "`olMemAllocHost`.",
+      "The returned address is a multiple of `alignof(std::max_align_t)`, "
+      "regardless of `Size`.",
+      "The contents of the allocation are uninitialized.",
+      "The caller owns the returned allocation and must release it with a "
+      "subsequent call to `olMemFree`. If `Context` is destroyed first, the "
+      "allocation is left in an undefined state and must not be used.",
+      "`olMemAlloc` is thread safe."
   ];
   let params = [
-    Param<"ol_context_handle_t", "Context", "handle of the context", PARAM_IN>,
-    Param<"ol_device_handle_t", "Device", "handle of the device to allocate on", PARAM_IN>,
+    Param<"ol_context_handle_t", "Context", "context the allocation belongs to", PARAM_IN>,
+    Param<"ol_device_handle_t", "Device", "device of `Context` to allocate on", PARAM_IN>,
     Param<"ol_alloc_type_t", "Type", "type of the allocation. Must be either `OL_ALLOC_TYPE_DEVICE` or `OL_ALLOC_TYPE_MANAGED`", PARAM_IN>,
     Param<"size_t", "Size", "size of the allocation in bytes", PARAM_IN>,
-    Param<"void**", "AllocationOut", "output for the allocated pointer", PARAM_OUT>
+    Param<"void**", "AllocationOut", "receives the address of the allocation", PARAM_OUT>
   ];
   let returns = [
     Return<"OL_ERRC_INVALID_SIZE", [
@@ -55,48 +65,69 @@ def olMemAlloc : Function {
       "`Type == OL_ALLOC_TYPE_HOST`"
     ]>,
     Return<"OL_ERRC_INVALID_DEVICE", [
-      "Device does not belong to `Context`"
+      "`Device` does not belong to `Context`"
     ]>
   ];
 }
 
 def olMemAllocHost : Function {
-  let desc = "Creates a host memory allocation accessible from the specified device.";
+  let desc = "Allocate host memory.";
   let details = [
-      "The allocation is scoped to `Context` and `Device` must belong to it.",
-      "The returned pointer is aligned to at least `alignof(std::max_align_t)` bytes, regardless of allocation size."
+      "`olMemAllocHost` allocates `Size` bytes of host memory and stores "
+      "the address in `AllocationOut`.",
+      "The allocation belongs to the context passed as `Context`.",
+      "`Device` must be one of the devices of `Context` and is not otherwise "
+      "used.",
+      "The returned address is a multiple of `alignof(std::max_align_t)`, "
+      "regardless of `Size`.",
+      "The contents of the allocation are uninitialized.",
+      "The caller owns the returned allocation and must release it with a "
+      "subsequent call to `olMemFree`. If `Context` is destroyed first, the "
+      "allocation is left in an undefined state and must not be used.",
+      "`olMemAllocHost` is thread safe."
   ];
   let params = [
-    Param<"ol_context_handle_t", "Context", "handle of the context", PARAM_IN>,
-    Param<"ol_device_handle_t", "Device", "handle of the device to allocate on", PARAM_IN>,
+    Param<"ol_context_handle_t", "Context", "context the allocation belongs to", PARAM_IN>,
+    Param<"ol_device_handle_t", "Device", "device of `Context` to allocate for", PARAM_IN>,
     Param<"size_t", "Size", "size of the allocation in bytes", PARAM_IN>,
-    Param<"void**", "AllocationOut", "output for the allocated pointer", PARAM_OUT>
+    Param<"void**", "AllocationOut", "receives the address of the allocation", PARAM_OUT>
   ];
   let returns = [
     Return<"OL_ERRC_INVALID_SIZE", [
       "`Size == 0`"
     ]>,
     Return<"OL_ERRC_INVALID_DEVICE", [
-      "Device does not belong to `Context`"
+      "`Device` does not belong to `Context`"
     ]>
   ];
 }
 
 def olMemAllocAligned : Function {
-  let desc = "Creates a memory allocation on the specified device with the specified alignment.";
+  let desc = "Allocate device or managed memory with a given alignment.";
   let details = [
-      "The allocation is scoped to `Context` and `Device` must belong to it.",
-      "This function can only be used to create device or managed allocations. To create a host allocation use `olMemAllocAlignedHost`."
+      "`olMemAllocAligned` allocates `Size` bytes on `Device` and stores the "
+      "address in `AllocationOut`.",
+      "The allocation belongs to the context passed as `Context`.",
+      "`Device` must be one of the devices of `Context`.",
+      "`Type` selects a device or a managed allocation. For a host allocation use "
+      "`olMemAllocAlignedHost`.",
+      "The returned address is a multiple of `Alignment`. The call fails if the "
+      "backend cannot provide that alignment.",
+      "The contents of the allocation are uninitialized.",
+      "The caller owns the returned allocation and must release it with a "
+      "subsequent call to `olMemFree`. If `Context` is destroyed first, the "
+      "allocation is left in an undefined state and must not be used.",
+      "`olMemAllocAligned` is thread safe."
   ];
   let params = [
-    Param<"ol_context_handle_t", "Context", "handle of the context", PARAM_IN>,
-    Param<"ol_device_handle_t", "Device", "handle of the device to allocate on", PARAM_IN>,
+    Param<"ol_context_handle_t", "Context", "context the allocation belongs to", PARAM_IN>,
+    Param<"ol_device_handle_t", "Device", "device of `Context` to allocate on", PARAM_IN>,
     Param<"ol_alloc_type_t", "Type", "type of the allocation. Must be either `OL_ALLOC_TYPE_DEVICE` or `OL_ALLOC_TYPE_MANAGED`", PARAM_IN>,
     Param<"size_t", "Size", "size of the allocation in bytes", PARAM_IN>,
     Param<"size_t", "Alignment",
                "alignment of the allocation in bytes. Must be non-zero and a power of two",
                PARAM_IN>,
-    Param<"void**", "AllocationOut", "output for the allocated pointer", PARAM_OUT>
+    Param<"void**", "AllocationOut", "receives the address of the allocation", PARAM_OUT>
   ];
   let returns = [
     Return<"OL_ERRC_INVALID_SIZE", [
@@ -112,24 +143,38 @@ def olMemAllocAligned : Function {
       "`Type == OL_ALLOC_TYPE_HOST`"
     ]>,
     Return<"OL_ERRC_INVALID_DEVICE", [
-      "Device does not belong to `Context`"
+      "`Device` does not belong to `Context`"
     ]>,
+    Return<"OL_ERRC_UNSUPPORTED", [
+      "The backend cannot provide `Alignment`"
+    ]>
   ];
 }
 
 def olMemAllocAlignedHost : Function {
-  let desc = "Creates a host memory allocation with the specified alignment.";
+  let desc = "Allocate host memory with a given alignment.";
   let details = [
-      "The allocation is scoped to `Context` and `Device` must belong to it."
+      "`olMemAllocAlignedHost` allocates `Size` bytes of host memory and stores "
+      "the address in `AllocationOut`.",
+      "The allocation belongs to the context passed as `Context`.",
+      "`Device` must be one of the devices of `Context` and is not otherwise "
+      "used.",
+      "The returned address is a multiple of `Alignment`. The call fails if the "
+      "backend cannot provide that alignment.",
+      "The contents of the allocation are uninitialized.",
+      "The caller owns the returned allocation and must release it with a "
+      "subsequent call to `olMemFree`. If `Context` is destroyed first, the "
+      "allocation is left in an undefined state and must not be used.",
+      "`olMemAllocAlignedHost` is thread safe."
   ];
   let params = [
-    Param<"ol_context_handle_t", "Context", "handle of the context", PARAM_IN>,
-    Param<"ol_device_handle_t", "Device", "handle of the device to allocate on", PARAM_IN>,
+    Param<"ol_context_handle_t", "Context", "context the allocation belongs to", PARAM_IN>,
+    Param<"ol_device_handle_t", "Device", "device of `Context` to allocate for", PARAM_IN>,
     Param<"size_t", "Size", "size of the allocation in bytes", PARAM_IN>,
     Param<"size_t", "Alignment",
                "alignment of the allocation in bytes. Must be non-zero and a power of two",
                PARAM_IN>,
-    Param<"void**", "AllocationOut", "output for the allocated pointer", PARAM_OUT>
+    Param<"void**", "AllocationOut", "receives the address of the allocation", PARAM_OUT>
   ];
   let returns = [
     Return<"OL_ERRC_INVALID_SIZE", [
@@ -142,20 +187,36 @@ def olMemAllocAlignedHost : Function {
       "`(Alignment & (Alignment - 1)) != 0`"
     ]>,
     Return<"OL_ERRC_INVALID_DEVICE", [
-      "Device does not belong to `Context`"
+      "`Device` does not belong to `Context`"
     ]>,
+    Return<"OL_ERRC_UNSUPPORTED", [
+      "The backend cannot provide `Alignment`"
+    ]>
   ];
 }
 
 def olMemFree : Function {
-  let desc = "Frees a memory allocation previously made by an olMemAlloc* function.";
+  let desc = "Free a memory allocation.";
+  let details = [
+      "`olMemFree` releases the allocation at `Address`. After a successful "
+      "call the address is invalid and must not be used.",
+      "`Address` must have been returned by an allocation function called on "
+      "`Context` and must not have been freed already. Freeing an address "
+      "twice, or in a context other than the one it was allocated in, is "
+      "undefined behavior.",
+      "`olMemFree` does not wait for work that uses the allocation. The caller "
+      "must ensure that all such work has completed.",
+      "May be called concurrently with calls that operate on other "
+      "allocations. The caller must ensure that no other thread uses "
+      "`Address` during or after the call."
+  ];
   let params = [
-    Param<"ol_context_handle_t", "Context", "handle of the context the allocation was made in", PARAM_IN>,
+    Param<"ol_context_handle_t", "Context", "context the allocation belongs to", PARAM_IN>,
     Param<"void*", "Address", "address of the allocation to free", PARAM_IN>,
   ];
   let returns = [
-    Return<"OL_ERRC_INVALID_CONTEXT", [
-      "The allocation was not made in `Context`"
+    Return<"OL_ERRC_NOT_FOUND", [
+      "`Address` was not returned by an allocation function"
     ]>
   ];
 }
