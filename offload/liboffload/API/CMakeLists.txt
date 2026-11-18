@@ -14,7 +14,9 @@ macro(offload_api_tablegen file)
     list(APPEND files_to_copy ${file})
 endmacro()
 
-offload_api_tablegen(OffloadAPI.h -gen-api)
+# Platform specific documentation is generated for the built plugins only.
+list(JOIN LIBOMPTARGET_PLUGINS_TO_BUILD "," offload_api_plugins)
+offload_api_tablegen(OffloadAPI.h -gen-api -plugins=${offload_api_plugins})
 offload_api_tablegen(OffloadEntryPoints.inc -gen-entry-points)
 offload_api_tablegen(OffloadFuncs.inc -gen-func-names)
 offload_api_tablegen(OffloadImplFuncDecls.inc -gen-impl-func-decls)

@@ -17,6 +17,7 @@
 #include "llvm/TableGen/Record.h"
 
 #include "Generators.hpp"
+#include "RecordTypes.hpp"
 
 namespace llvm {
 namespace offload {
@@ -61,6 +62,15 @@ cl::opt<ActionType> Action(
         clEnumValN(GenErrcodes, "gen-errcodes",
                    "Generate Offload Error Code enum"),
         clEnumValN(GenInfo, "gen-info", "Generate Offload Info enum")));
+
+cl::list<std::string>
+    Plugins("plugins", cl::CommaSeparated,
+            cl::desc("Plugins to generate platform specific documentation for "
+                     "(default: all)"));
+} // namespace
+
+bool isPluginEnabled(StringRef Plugin) {
+  return Plugins.empty() || llvm::is_contained(Plugins, Plugin);
 }
 
 static bool OffloadTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {

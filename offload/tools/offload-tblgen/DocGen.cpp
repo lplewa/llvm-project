@@ -143,6 +143,18 @@ void processFunction(const FunctionRec &F, raw_ostream &OS) {
       OS << "\n";
     }
   }
+
+  // Platform specific remarks, one group per platform, in the same form as
+  // the return values.
+  if (!F.getPlatformRemarks().empty()) {
+    OS << "  :Platform remarks:\n";
+    for (const PlatformRemarksRec &P : F.getPlatformRemarks()) {
+      OS << formatv("    * **{0}** –\n\n", P.getPlatformName());
+      for (StringRef Remark : P.getRemarks())
+        OS << "      * " << makeDoubleBackticks(Remark) << "\n";
+      OS << "\n";
+    }
+  }
   OS << "\n";
 }
 } // namespace

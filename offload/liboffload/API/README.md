@@ -47,6 +47,12 @@ Also has fields for details (representing a bullet-point list of information
 about the function that would otherwise be too detailed for the description),
 and analogues (equivalent functions in other APIs).
 
+Documentation that holds for one platform only goes into *platform_remarks*, a
+list of `PlatformRemarks<Platform, [remarks...]>` entries. They are emitted in
+a separate "Platform remarks" section after the return values, grouped by
+platform. Remarks of a platform whose plugin is not part of
+`LIBOMPTARGET_PLUGINS_TO_BUILD` are left out.
+
 #### Parameter
 
 Represents a parameter to a function, has *type*, *name*, and *desc* fields.

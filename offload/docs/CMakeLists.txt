@@ -4,7 +4,9 @@ if(LLVM_ENABLE_SPHINX)
     # Generate offload-api.rst from OffloadAPI.td
     set(LLVM_TARGET_DEFINITIONS
       ${OFFLOAD_SOURCE_DIR}/liboffload/API/OffloadAPI.td)
+    list(JOIN LIBOMPTARGET_PLUGINS_TO_BUILD "," offload_api_plugins)
     offload_tablegen(source/offload-api.rst -gen-doc
+      -plugins=${offload_api_plugins}
       EXTRA_INCLUDES ${OFFLOAD_SOURCE_DIR}/liboffload/API)
     add_public_tablegen_target(OffloadDocsGenerate)
 

@@ -166,11 +166,35 @@ class APIObject {
   string desc;
 }
 
+// A platform that documentation can be attached to. Name is the heading used
+// in the generated documentation. Plugin is the name of the plugin in
+// LIBOMPTARGET_PLUGINS_TO_BUILD; the documentation of a platform is only
+// generated if its plugin is built.
+class Platform<string Name, string Plugin> {
+  string name = Name;
+  string plugin = Plugin;
+}
+def PLATFORM_CUDA : Platform<"CUDA", "cuda">;
+def PLATFORM_AMDGPU : Platform<"AMDGPU", "amdgpu">;
+def PLATFORM_LEVEL_ZERO : Platform<"Level Zero", "level_zero">;
+def PLATFORM_HOST : Platform<"Host", "host">;
+
+// Documentation of a function that applies to a single platform. Each entry of
+// Remarks is one remark.
+class PlatformRemarks<Platform P, list<string> Remarks> {
+  Platform platform = P;
+  list<string> remarks = Remarks;
+}
+
 class Function : APIObject {
   list<Param> params;
   list<Return> returns;
   list<string> details = [];
   list<string> analogues = [];
+
+  // Platform specific documentation, emitted in its own section after the
+  // return values. One entry per platform.
+  list<PlatformRemarks> platform_remarks = [];
 
   // When set, the generated function declaration is marked with OL_NODISCARD
   // so the compiler warns if the returned result is ignored.

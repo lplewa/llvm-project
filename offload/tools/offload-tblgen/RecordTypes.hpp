@@ -10,6 +10,7 @@
 
 #include <string>
 
+#include "llvm/Support/FormatVariadic.h"
 #include "llvm/TableGen/Record.h"
 
 namespace llvm {
@@ -213,6 +214,28 @@ private:
   const Record *rec;
 };
 
+// Whether platform specific documentation is generated for the platform of
+// the plugin \p Plugin. Set with the -plugins option; all plugins are enabled
+// if the option is not given.
+bool isPluginEnabled(StringRef Plugin);
+
+class PlatformRemarksRec {
+public:
+  explicit PlatformRemarksRec(const Record *rec) : rec(rec) {}
+  StringRef getPlugin() const {
+    return rec->getValueAsDef("platform")->getValueAsString("plugin");
+  }
+  StringRef getPlatformName() const {
+    return rec->getValueAsDef("platform")->getValueAsString("name");
+  }
+  std::vector<StringRef> getRemarks() const {
+    return rec->getValueAsListOfStrings("remarks");
+  }
+
+private:
+  const Record *rec;
+};
+
 class FunctionRec : public APIObject {
 public:
   FunctionRec(const Record *rec) : APIObject(rec) {
@@ -220,6 +243,9 @@ public:
       rets.emplace_back(Ret);
     for (auto &Param : rec->getValueAsListOfDefs("params"))
       params.emplace_back(Param);
+    for (auto &Remarks : rec->getValueAsListOfDefs("platform_remarks"))
+      if (isPluginEnabled(PlatformRemarksRec(Remarks).getPlugin()))
+        platform_remarks.emplace_back(Remarks);
   }
 
   std::string getParamStructName() const {
@@ -236,9 +262,13 @@ public:
   std::vector<StringRef> getAnalogues() const {
     return rec->getValueAsListOfStrings("analogues");
   }
+  const std::vector<PlatformRemarksRec> &getPlatformRemarks() const {
+    return platform_remarks;
+  }
   bool isNodiscard() const { return rec->getValueAsBit("nodiscard"); }
 
 private:
+  std::vector<PlatformRemarksRec> platform_remarks;
   std::vector<ReturnRec> rets;
   std::vector<ParamRec> params;
 };

@@ -119,6 +119,17 @@ static void ProcessFunction(const FunctionRec &F, raw_ostream &OS) {
     }
   }
 
+  // Emit platform specific remarks, one group per platform.
+  if (!F.getPlatformRemarks().empty()) {
+    OS << CommentsBreak;
+    OS << "/// @remarks\n///  _Platform remarks_\n";
+    for (const PlatformRemarksRec &P : F.getPlatformRemarks()) {
+      OS << formatv("///     - {0}\n", P.getPlatformName());
+      for (StringRef Remark : P.getRemarks())
+        OS << formatv("///         + {0}\n", Remark);
+    }
+  }
+
   if (F.isNodiscard())
     OS << "OL_NODISCARD ";
   OS << formatv("{0}_APIEXPORT {1}_result_t {0}_APICALL ", PrefixUpper,
