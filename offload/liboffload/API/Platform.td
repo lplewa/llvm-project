@@ -14,18 +14,18 @@ def ol_platform_info_t : Enum {
   let desc = "Supported platform info.";
   let is_typed = 1;
   let etors = [
-    TaggedEtor<"NAME", "char[]", "The string denoting name of the platform. The size of the info needs to be dynamically queried.">,
-    TaggedEtor<"VENDOR_NAME", "char[]", "The string denoting name of the vendor of the platform. The size of the info needs to be dynamically queried.">,
-    TaggedEtor<"VERSION", "char[]", "The string denoting the version of the platform. The size of the info needs to be dynamically queried.">,
-    TaggedEtor<"BACKEND", "ol_platform_backend_t", "The native backend of the platform.">,
-    TaggedEtor<"ACTIVE", "bool", "True if the platform has already been initialized and has at least one device. Querying this does not initialize the platform.">
+    TaggedEtor<"NAME", "char[]", "The name of the platform as a NUL-terminated string. The size of the property includes the terminator and is reported by `olGetPlatformInfoSize`.">,
+    TaggedEtor<"VENDOR_NAME", "char[]", "The name of the vendor of the platform as a NUL-terminated string. The size of the property includes the terminator and is reported by `olGetPlatformInfoSize`.">,
+    TaggedEtor<"VERSION", "char[]", "The version of the platform as a NUL-terminated string. The format is unspecified. The size of the property includes the terminator and is reported by `olGetPlatformInfoSize`.">,
+    TaggedEtor<"BACKEND", "ol_platform_backend_t", "The backend of the platform.">,
+    TaggedEtor<"ACTIVE", "bool", "True if the platform has been initialized and has at least one device. A platform is initialized the first time its devices are accessed, for example by `olIterateDevices`. Querying this property does not initialize the platform. The value can change from false to true while the library is initialized.">
   ];
 }
 
 def ol_platform_backend_t : Enum {
   let desc = "Identifies the native backend of the platform.";
   let etors =[
-    Etor<"UNKNOWN", "The backend is not recognized">,
+    Etor<"UNKNOWN", "The backend is none of the other values">,
     Etor<"CUDA", "The backend is CUDA">,
     Etor<"AMDGPU", "The backend is AMDGPU">,
     Etor<"LEVEL_ZERO", "The backend is Level Zero">,
@@ -34,51 +34,65 @@ def ol_platform_backend_t : Enum {
 }
 
 def olGetPlatformInfo : Function {
-  let desc = "Queries the given property of the platform.";
+  let desc = "Query a property of a platform.";
   let details = [
-    "`olGetPlatformInfoSize` can be used to query the storage size "
-    "required for the given query."
+    "`olGetPlatformInfo` writes the value of the property `PropName` of "
+    "`Platform` to `PropValue`.",
+    "`PropSize` is the size in bytes of the storage pointed to by "
+    "`PropValue`. It must be at least the number of bytes that "
+    "`olGetPlatformInfo` needs to store the value of `PropName`, which "
+    "`olGetPlatformInfoSize` reports. A larger `PropSize` is accepted.",
+    "`ol_platform_info_t` describes each property.",
+    "Every property is supported by every platform. `olGetPlatformInfo` does "
+    "not initialize `Platform`.",
+    "`Platform` is owned by the library and remains valid until the final "
+    "call to `olShutDown`.",
+    "`olGetPlatformInfo` is thread safe."
   ];
   let params = [
-    Param<"ol_platform_handle_t", "Platform", "handle of the platform", PARAM_IN>,
-    Param<"ol_platform_info_t", "PropName", "type of the info to retrieve", PARAM_IN>,
-    Param<"size_t", "PropSize", "the number of bytes pointed to by pPlatformInfo.", PARAM_IN>,
-    TypeTaggedParam<"void*", "PropValue", "array of bytes holding the info. "
-      "If Size is not equal to or greater to the real number of bytes needed to return the info "
-      "then the OL_ERRC_INVALID_SIZE error is returned and pPlatformInfo is not used.", PARAM_OUT,
+    Param<"ol_platform_handle_t", "Platform", "platform to query", PARAM_IN>,
+    Param<"ol_platform_info_t", "PropName", "property to retrieve", PARAM_IN>,
+    Param<"size_t", "PropSize", "size in bytes of the storage pointed to by `PropValue`", PARAM_IN>,
+    TypeTaggedParam<"void*", "PropValue", "receives the property value", PARAM_OUT,
       TypeInfo<"PropName" , "PropSize">>
   ];
   let returns = [
-    Return<"OL_ERRC_UNSUPPORTED_ENUMERATION", [
-      "If `PropName` is not supported by the platform."
-    ]>,
     Return<"OL_ERRC_INVALID_SIZE", [
       "`PropSize == 0`",
-      "If `PropSize` is less than the real number of bytes needed to return the info."
+      "`PropSize` is smaller than the size of the result"
     ]>,
-    Return<"OL_ERRC_INVALID_PLATFORM">
+    Return<"OL_ERRC_INVALID_ENUMERATION", [
+      "`PropName` is not a valid `ol_platform_info_t` value"
+    ]>
   ];
 }
 
 def olGetPlatformInfoSize : Function {
-  let desc = "Returns the storage size of the given platform query.";
-  let details = [];
+  let desc = "Query the storage size of a platform property.";
+  let details = [
+    "`olGetPlatformInfoSize` writes to `PropSizeRet` the number of bytes that "
+    "`olGetPlatformInfo` needs to return the property `PropName` of "
+    "`Platform`.",
+    "`olGetPlatformInfoSize` does not initialize `Platform`.",
+    "`olGetPlatformInfoSize` is thread safe."
+  ];
   let params = [
-    Param<"ol_platform_handle_t", "Platform", "handle of the platform", PARAM_IN>,
-    Param<"ol_platform_info_t", "PropName", "type of the info to query", PARAM_IN>,
-    Param<"size_t*", "PropSizeRet", "pointer to the number of bytes required to store the query", PARAM_OUT>
+    Param<"ol_platform_handle_t", "Platform", "platform to query", PARAM_IN>,
+    Param<"ol_platform_info_t", "PropName", "property to query", PARAM_IN>,
+    Param<"size_t*", "PropSizeRet", "receives the required size in bytes", PARAM_OUT>
   ];
   let returns = [
-    Return<"OL_ERRC_UNSUPPORTED_ENUMERATION", [
-      "If `PropName` is not supported by the platform."
-    ]>,
-    Return<"OL_ERRC_INVALID_PLATFORM">
+    Return<"OL_ERRC_INVALID_ENUMERATION", [
+      "`PropName` is not a valid `ol_platform_info_t` value"
+    ]>
   ];
 }
 
 def ol_platform_rpc_cb_t : FptrTypedef {
-  let desc = "User-provided RPC server callback for a platform.";
-  let params = [Param<"void*", "Port", "opaque pointer to the RPC server port",
+  let desc = "User-provided callback that handles RPC requests from device code.";
+  let params = [Param<"void*", "Port",
+                      "opaque pointer to the RPC server port, valid only for "
+                      "the duration of the call",
                       PARAM_IN>,
                 Param<"unsigned", "NumLanes",
                       "number of lanes handled in a single call", PARAM_IN>];
@@ -86,17 +100,37 @@ def ol_platform_rpc_cb_t : FptrTypedef {
 }
 
 def olPlatformRegisterRPCCallback : Function {
-  let desc = "Registers a platform-wide RPC server callback.";
-  let details =
-      ["The registered callback is invoked before the default RPC opcode "
-       "handling.",
-       "If the callback returns a value other than RPC_UNHANDLED_OPCODE,",
-       "the default handling is skipped."];
+  let desc = "Register an RPC server callback for a platform.";
+  let details = [
+    "`olPlatformRegisterRPCCallback` adds `Callback` to the callbacks that "
+    "handle RPC requests issued by device code running on the devices of "
+    "`Platform`.",
+    "`olPlatformRegisterRPCCallback` initializes `Platform` if it is not yet "
+    "initialized. `Platform` must have at least one device.",
+    "For each request, the registered callbacks are called in the order they "
+    "were registered, before the default handling, until one returns a value "
+    "other than `RPC_UNHANDLED_OPCODE`. A callback that does not handle the "
+    "request returns `RPC_UNHANDLED_OPCODE`. A callback that handles it "
+    "returns `RPC_SUCCESS`. Any other value is treated as a failure. If every "
+    "callback returns `RPC_UNHANDLED_OPCODE`, the default handling runs. "
+    "`RPC_SUCCESS` and `RPC_UNHANDLED_OPCODE` are defined by `shared/rpc.h`.",
+    "A callback may be called from any thread, including a thread owned by "
+    "the library. A callback must not call any liboffload API functions or "
+    "any backend specific functions (such as Cuda or HSA library functions).",
+    "Registering a callback that is already registered has no effect. A "
+    "callback cannot be unregistered. `Callback` must remain valid until the "
+    "final call to `olShutDown`.",
+    "A platform whose devices do not run an RPC server accepts callbacks but "
+    "never calls them.",
+    "`olPlatformRegisterRPCCallback` is thread safe. It may be called while "
+    "the devices of `Platform` are in use."
+  ];
   let params = [Param<"ol_platform_handle_t", "Platform",
-                      "handle of the platform", PARAM_IN>,
+                      "platform whose RPC requests the callback handles",
+                      PARAM_IN>,
                 Param<"ol_platform_rpc_cb_t", "Callback",
-                      "RPC callback function pointer", PARAM_IN>];
-  let returns = [Return<"OL_ERRC_INVALID_PLATFORM">, Return<"OL_ERRC_SUCCESS">];
+                      "function to call for each RPC request", PARAM_IN>];
+  let returns = [];
 }
 
 def ol_platform_iterate_cb_t : FptrTypedef {

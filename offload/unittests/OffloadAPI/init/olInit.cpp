@@ -368,3 +368,56 @@ TEST_F(olInitTest, ShutDownAtProcessExit) {
       ::testing::ExitedWithCode(0), "");
 }
 #endif
+
+// Querying platform properties does not initialize the platform. A platform
+// reports ACTIVE once its devices have been accessed.
+TEST_F(olInitTest, PlatformInfoDoesNotInitializePlatform) {
+  ASSERT_SUCCESS(olInit(nullptr));
+
+  struct Platforms {
+    std::vector<ol_platform_handle_t> Handles;
+  } Found;
+  ASSERT_SUCCESS(olIteratePlatforms(
+      [](ol_platform_handle_t P, void *Data) {
+        static_cast<Platforms *>(Data)->Handles.push_back(P);
+        return true;
+      },
+      &Found));
+  ASSERT_FALSE(Found.Handles.empty());
+
+  for (ol_platform_handle_t P : Found.Handles) {
+    for (ol_platform_info_t Prop :
+         {OL_PLATFORM_INFO_NAME, OL_PLATFORM_INFO_VENDOR_NAME,
+          OL_PLATFORM_INFO_VERSION}) {
+      size_t Size = 0;
+      ASSERT_SUCCESS(olGetPlatformInfoSize(P, Prop, &Size));
+      std::vector<char> Value(Size);
+      ASSERT_SUCCESS(olGetPlatformInfo(P, Prop, Size, Value.data()));
+    }
+    ol_platform_backend_t Backend;
+    ASSERT_SUCCESS(olGetPlatformInfo(P, OL_PLATFORM_INFO_BACKEND,
+                                     sizeof(Backend), &Backend));
+    bool Active = true;
+    ASSERT_SUCCESS(
+        olGetPlatformInfo(P, OL_PLATFORM_INFO_ACTIVE, sizeof(Active), &Active));
+    ASSERT_FALSE(Active);
+  }
+
+  // Accessing the devices initializes the platforms; the host always has a
+  // device.
+  ASSERT_SUCCESS(olIterateDevices(
+      [](ol_device_handle_t, void *) { return true; }, nullptr));
+  bool HostActive = false;
+  for (ol_platform_handle_t P : Found.Handles) {
+    ol_platform_backend_t Backend;
+    ASSERT_SUCCESS(olGetPlatformInfo(P, OL_PLATFORM_INFO_BACKEND,
+                                     sizeof(Backend), &Backend));
+    if (Backend != OL_PLATFORM_BACKEND_HOST)
+      continue;
+    ASSERT_SUCCESS(olGetPlatformInfo(P, OL_PLATFORM_INFO_ACTIVE,
+                                     sizeof(HostActive), &HostActive));
+  }
+  ASSERT_TRUE(HostActive);
+
+  ASSERT_SUCCESS(olShutDown());
+}
