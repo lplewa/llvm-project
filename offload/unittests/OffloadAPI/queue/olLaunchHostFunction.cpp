@@ -8,8 +8,11 @@
 
 #include "../common/Fixtures.hpp"
 #include <OffloadAPI.h>
+#include <atomic>
 #include <gtest/gtest.h>
+#include <mutex>
 #include <thread>
+#include <vector>
 
 struct olLaunchHostFunctionTest : OffloadQueueTest {
   void SetUp() override { RETURN_ON_FATAL_FAILURE(OffloadQueueTest::SetUp()); }
@@ -25,6 +28,7 @@ TEST_P(olLaunchHostFunctionTest, Success) {
   ASSERT_SUCCESS(olLaunchHostFunction(Queue, [](void *) {}, nullptr));
 }
 
+// Host functions submitted to one queue are called in submission order.
 TEST_P(olLaunchHostFunctionTest, SuccessSequence) {
   uint32_t Buff[16] = {1, 1};
 
@@ -45,6 +49,7 @@ TEST_P(olLaunchHostFunctionTest, SuccessSequence) {
   }
 }
 
+// Work submitted after a host function waits for it to return.
 TEST_P(olLaunchHostFunctionKernelTest, SuccessBlocking) {
   SKIP_KNOWN_FAILURE(LevelZero{"driver issue"});
   SKIP_IF_FORCE_SYNC_OPS();
@@ -102,6 +107,7 @@ TEST_P(olLaunchHostFunctionKernelTest, SuccessBlocking) {
   ASSERT_SUCCESS(olMemFree(Context, Mem));
 }
 
+// A NULL Callback is rejected.
 TEST_P(olLaunchHostFunctionTest, InvalidNullCallback) {
   ASSERT_ERROR(OL_ERRC_INVALID_NULL_POINTER,
                olLaunchHostFunction(Queue, nullptr, nullptr));
@@ -110,4 +116,129 @@ TEST_P(olLaunchHostFunctionTest, InvalidNullCallback) {
 TEST_P(olLaunchHostFunctionTest, InvalidNullQueue) {
   ASSERT_ERROR(OL_ERRC_INVALID_NULL_HANDLE,
                olLaunchHostFunction(nullptr, [](void *) {}, nullptr));
+}
+
+// Callback is called exactly once and receives UserData unchanged.
+TEST_P(olLaunchHostFunctionTest, SuccessCalledOnceWithUserData) {
+  struct Record {
+    std::atomic<int> Calls{0};
+    std::atomic<void *> Seen{nullptr};
+  } State;
+  void *Arg = &State;
+  ASSERT_SUCCESS(olLaunchHostFunction(
+      Queue,
+      [](void *Data) {
+        // The callback is handed the pointer to the record itself.
+        auto *R = static_cast<Record *>(Data);
+        R->Seen.store(Data);
+        R->Calls.fetch_add(1);
+      },
+      Arg));
+  ASSERT_SUCCESS(olSyncQueue(Queue));
+  ASSERT_SUCCESS(olSyncQueue(Queue));
+  EXPECT_EQ(State.Calls.load(), 1);
+  EXPECT_EQ(State.Seen.load(), Arg);
+}
+
+// UserData may be NULL and is then passed to Callback as NULL.
+TEST_P(olLaunchHostFunctionTest, SuccessNullUserData) {
+  static std::atomic<int> Calls;
+  static std::atomic<void *> Seen;
+  Calls.store(0);
+  Seen.store(&Calls);
+  ASSERT_SUCCESS(olLaunchHostFunction(
+      Queue,
+      [](void *Data) {
+        Seen.store(Data);
+        Calls.fetch_add(1);
+      },
+      nullptr));
+  ASSERT_SUCCESS(olSyncQueue(Queue));
+  EXPECT_EQ(Calls.load(), 1);
+  EXPECT_EQ(Seen.load(), nullptr);
+}
+
+// Callback is not called until the work submitted before it is complete, and
+// an event created after it is not complete until it has returned.
+TEST_P(olLaunchHostFunctionTest, SuccessOrderedAfterPreviousWork) {
+  SKIP_IF_FORCE_SYNC_OPS();
+
+  struct Probe {
+    ManuallyTriggeredTask *Task;
+    std::atomic<bool> TaskWasReleased{false};
+  };
+  ManuallyTriggeredTask Task;
+  Probe State{&Task};
+  ASSERT_SUCCESS(Task.enqueue(Queue));
+  ASSERT_SUCCESS(olLaunchHostFunction(
+      Queue,
+      [](void *Data) {
+        auto *P = static_cast<Probe *>(Data);
+        std::lock_guard<std::mutex> Lock(P->Task->M);
+        P->TaskWasReleased.store(P->Task->Flag);
+      },
+      &State));
+  ol_event_handle_t Event = nullptr;
+  ASSERT_SUCCESS(olCreateEvent(Queue, OL_EVENT_FLAGS_NONE, &Event));
+
+  // The callback records whether the task was released when it ran. The
+  // event is complete only after the callback has returned.
+  Task.release();
+  ASSERT_SUCCESS(olSyncEvent(Event));
+  EXPECT_TRUE(State.TaskWasReleased.load());
+
+  ASSERT_SUCCESS(olDestroyEvent(Event));
+  ASSERT_SUCCESS(olDestroyEvent(Task.CompleteEvent));
+}
+
+// Destroying the queue does not cancel Callback.
+TEST_P(olLaunchHostFunctionTest, SuccessCalledAfterDestroyQueue) {
+  SKIP_IF_FORCE_SYNC_OPS();
+
+  std::atomic<bool> Ran{false};
+  ManuallyTriggeredTask Task;
+  ASSERT_SUCCESS(Task.enqueue(Queue));
+  ASSERT_SUCCESS(enqueueSetFlag(Queue, Ran));
+  ol_event_handle_t Event = nullptr;
+  ASSERT_SUCCESS(olCreateEvent(Queue, OL_EVENT_FLAGS_NONE, &Event));
+  ASSERT_SUCCESS(olDestroyQueue(Queue));
+  Queue = nullptr;
+  EXPECT_FALSE(Ran.load());
+
+  Task.release();
+  ASSERT_SUCCESS(olSyncEvent(Event));
+  EXPECT_TRUE(Ran.load());
+  ASSERT_SUCCESS(olDestroyEvent(Event));
+  ASSERT_SUCCESS(olDestroyEvent(Task.CompleteEvent));
+}
+
+// olLaunchHostFunction is thread safe, including concurrent calls on the same
+// queue.
+TEST_P(olLaunchHostFunctionTest, ConcurrentLaunchSameQueue) {
+  constexpr size_t NumThreads = 4;
+  constexpr int NumCalls = 25;
+  std::atomic<int> Count{0};
+  ASSERT_SUCCESS(olLaunchHostFunction(Queue, [](void *) {}, nullptr));
+  ASSERT_SUCCESS(olSyncQueue(Queue));
+
+  std::vector<ol_result_t> Results(NumThreads, nullptr);
+  std::vector<std::thread> Threads;
+  for (size_t I = 0; I < NumThreads; ++I)
+    Threads.emplace_back([&, I] {
+      for (int Iter = 0; Iter < NumCalls; ++Iter)
+        if ((Results[I] = olLaunchHostFunction(
+                 Queue,
+                 [](void *Data) {
+                   static_cast<std::atomic<int> *>(Data)->fetch_add(1);
+                 },
+                 &Count)))
+          return;
+    });
+  for (std::thread &T : Threads)
+    T.join();
+
+  for (ol_result_t Status : Results)
+    ASSERT_SUCCESS(Status);
+  ASSERT_SUCCESS(olSyncQueue(Queue));
+  EXPECT_EQ(Count.load(), static_cast<int>(NumThreads) * NumCalls);
 }
