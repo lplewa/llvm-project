@@ -47,11 +47,53 @@ Also has fields for details (representing a bullet-point list of information
 about the function that would otherwise be too detailed for the description),
 and analogues (equivalent functions in other APIs).
 
+The *lifetime* and *thread_safety* fields declare contracts that many
+functions share. The paragraphs that document them are predefined, so the
+details of a function must not repeat them.
+
+The *lifetime* field declares what the function does to the lifetime of an
+object:
+* **LifetimeNone** (the default) - The function neither creates nor releases an
+  object.
+* **Creates\<Object, Release, Context\>** - The function creates an *Object*
+  (a noun such as `queue`) that the caller owns and releases with the function
+  *Release*. *Context* optionally refers to the context that the object must
+  not outlive, for example ``"`Context`"`` or ``"the context of `Queue`"``.
+* **Releases\<Param\>** - The function releases the object that the handle
+  parameter *Param* identifies.
+
+The *thread_safety* field declares the host synchronization contract of the
+function, that is whether host threads may call it concurrently:
+* **ThreadSafetyUnspecified** (the default) - The contract has not been
+  established. Nothing is documented.
+* **ThreadSafe** - The function may be called concurrently from multiple
+  threads. If the caller must nevertheless prevent concurrent use of an object
+  (typically the one a function destroys), flag that parameter with
+  `PARAM_EXTERN_SYNC`.
+
+Requirements on work that is still running on a device are not host
+synchronization and stay in the details.
+
+##### Predefined paragraphs
+
+The paragraphs above are **DocParagraph** records defined in `APIDefs.td`,
+next to the classes that produce them. Each has an *order*, a *text* and an
+optional *label*. The predefined paragraphs of a function are emitted in
+ascending order: those with an order below 1000 precede the details, the others
+follow them. Two paragraphs of one function must not have the same order.
+
+In the text, `{func}` stands for the name of the function, and a name in
+backticks must be a parameter of the function or a part of the API.
+
+Adding a paragraph, or a new kind of contract, only requires changes to
+`APIDefs.td`: the generators emit whatever `Function::paragraphs` contains.
+
 #### Parameter
 
 Represents a parameter to a function, has *type*, *name*, and *desc* fields.
 Also has a *flags* field containing flags representing whether the parameter is
-in, out, or optional.
+in, out, or optional, and whether host access to the object it identifies must
+be externally synchronized (see *thread_safety* above).
 
 The *type* field is used to infer if the parameter is a pointer or handle type.
 A *handle* type is a pointer to an opaque struct, used to abstract over

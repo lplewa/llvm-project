@@ -19,15 +19,13 @@ def olCreateQueue : Function {
         "`Device` must be one of the devices of `Context`.",
         "The queue can only be used with resources (memory allocations, "
         "programs) created in `Context`.",
-        "The caller owns the returned queue and must release it with a "
-        "subsequent call to `olDestroyQueue`.",
         "`Context` and `Device` must remain valid for the lifetime of the "
-        "queue. If `Context` is destroyed first, the queue is left in an "
-        "undefined state and must not be used.",
+        "queue.",
         "The new queue may reuse the backend resources of a queue that was "
-        "destroyed earlier on the same device in the same context.",
-        "`olCreateQueue` is thread safe."
+        "destroyed earlier on the same device in the same context."
     ];
+    let lifetime = Creates<"queue", "olDestroyQueue", "`Context`">;
+    let thread_safety = ThreadSafe;
     let params = [
         Param<"ol_context_handle_t", "Context", "context the queue belongs to", PARAM_IN>,
         Param<"ol_device_handle_t", "Device", "device the queue submits work to", PARAM_IN>,
@@ -46,23 +44,17 @@ def olCreateQueue : Function {
 def olDestroyQueue : Function {
     let desc = "Destroy a queue.";
     let details = [
-      "`olDestroyQueue` releases `Queue`. After a successful call the handle "
-      "is invalid and must not be used.",
       "Work submitted before the call is not cancelled and runs to "
       "completion. `olDestroyQueue` does not wait for it.",
       "Events created from `Queue` remain valid and can still be passed to "
       "`olSyncEvent`, `olWaitEvents` and `olDestroyEvent`.",
       "Backend resources of a queue that still has work pending might be "
-      "released later, at the latest when its associated context is destroyed.",
-      "If `olDestroyQueue` fails, `Queue` is not released. It is left in an "
-      "undefined state and must not be used, including in another call to "
-      "`olDestroyQueue`.",
-      "May be called concurrently with calls that operate on other queues. "
-      "The caller must ensure that no other thread uses `Queue` during or "
-      "after the call."
+      "released later, at the latest when its associated context is destroyed."
     ];
+    let lifetime = Releases<"Queue">;
+    let thread_safety = ThreadSafe;
     let params = [
-        Param<"ol_queue_handle_t", "Queue", "queue to destroy", PARAM_IN>
+        Param<"ol_queue_handle_t", "Queue", "queue to destroy", PARAM_IN_EXTERN_SYNC>
     ];
     let returns = [];
 }
@@ -112,9 +104,9 @@ def olGetQueueInfo : Function {
     "`PropValue`. It must be at least the number of bytes that "
     "`olGetQueueInfo` needs to store the value of `PropName`, which "
     "`olGetQueueInfoSize` reports. A larger `PropSize` is accepted.",
-    "`ol_queue_info_t` describes each property.",
-    "`olGetQueueInfo` is thread safe."
+    "`ol_queue_info_t` describes each property."
   ];
+  let thread_safety = ThreadSafe;
   let params = [
     Param<"ol_queue_handle_t", "Queue", "queue to query", PARAM_IN>,
     Param<"ol_queue_info_t", "PropName", "property to retrieve", PARAM_IN>,
@@ -140,9 +132,9 @@ def olGetQueueInfoSize : Function {
   let desc = "Query the storage size of a queue property.";
   let details = [
     "`olGetQueueInfoSize` writes to `PropSizeRet` the number of bytes that "
-    "`olGetQueueInfo` needs to return the property `PropName` of `Queue`.",
-    "`olGetQueueInfoSize` is thread safe."
+    "`olGetQueueInfo` needs to return the property `PropName` of `Queue`."
   ];
+  let thread_safety = ThreadSafe;
   let params = [
     Param<"ol_queue_handle_t", "Queue", "queue to query", PARAM_IN>,
     Param<"ol_queue_info_t", "PropName", "property to query", PARAM_IN>,

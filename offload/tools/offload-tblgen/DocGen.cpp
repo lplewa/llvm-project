@@ -52,6 +52,38 @@ std::string makeDoubleBackticks(StringRef R) {
   return S;
 }
 
+// The library-wide concurrency model that the per-function host
+// synchronization statements refer to.
+constexpr auto HostSynchronizationSection = R"(.. _host-synchronization:
+
+Host Synchronization
+--------------------
+
+A function whose description has a *Host synchronization* statement is thread
+safe: it may be called concurrently from multiple threads, with the same or
+with different arguments, and the library performs the synchronization this
+requires.
+
+The statement may name parameters to which host access must be *externally
+synchronized*. Such a parameter identifies an object: the object a handle
+refers to, or the memory allocation an address belongs to. While the function
+executes, the caller must ensure that no other thread passes that object to
+any Offload API function. Concurrent calls that operate on other objects are
+not affected.
+
+Host synchronization only describes concurrent calls made by host threads. It
+is independent of the following, which each function describes separately:
+
+* Object lifetime. An object that was released must not be used again, by any
+  thread.
+* Work submitted to a device. A thread safe function does not wait for
+  outstanding work that uses its arguments unless its description says so.
+
+The thread safety of a function without a *Host synchronization* statement is
+not specified.
+
+)";
+
 void processMacro(const MacroRec &M, raw_ostream &OS) {
   OS << formatv(".. c:macro:: {0}\n\n", M.getNameWithArgs());
   OS << "  " << M.getDesc() << "\n\n";
@@ -113,7 +145,15 @@ void processFunction(const FunctionRec &F, raw_ostream &OS) {
   OS << "  " << F.getDesc() << "\n\n";
   // Details starting with "- " are bullets, anything else is a paragraph.
   bool PrevWasBullet = false;
-  for (auto [I, D] : llvm::enumerate(F.getDetails())) {
+  for (auto [I, Detail] : llvm::enumerate(F.getDetails())) {
+    std::string Text = Detail.Text;
+    // A label links to the section that explains it.
+    if (!Detail.Label.empty()) {
+      std::string Target = StringRef(Detail.Label).lower();
+      llvm::replace(Target, ' ', '-');
+      Text = formatv(":ref:`{0} <{1}>`: {2}", Detail.Label, Target, Text);
+    }
+    StringRef D = Text;
     bool IsBullet = D.starts_with("- ");
     if (I > 0 && (!IsBullet || !PrevWasBullet))
       OS << "\n";
@@ -200,6 +240,7 @@ void EmitOffloadDoc(const RecordKeeper &Records, raw_ostream &OS) {
   ArrayRef<const Record *> Functions =
       Records.getAllDerivedDefinitions("Function");
   if (!Functions.empty()) {
+    OS << HostSynchronizationSection;
     OS << "Functions\n";
     OS << "---------\n\n";
     for (const Record *F : Functions) {

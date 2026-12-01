@@ -23,11 +23,10 @@ def olCreateContext : Function {
     "A context contains one or more devices, and a device may belong to any "
     "number of contexts.",
     "All devices must belong to the same platform and share the same driver, "
-    "as reported by `OL_DEVICE_INFO_DRIVER_ID`.",
-    "The caller owns the returned context and must release it with a "
-    "subsequent call to `olDestroyContext`.",
-    "`olCreateContext` is thread safe."
+    "as reported by `OL_DEVICE_INFO_DRIVER_ID`."
   ];
+  let lifetime = Creates<"context", "olDestroyContext">;
+  let thread_safety = ThreadSafe;
   let params = [
     Param<"size_t", "DevicesCount", "number of device handles in the `Devices` array", PARAM_IN>,
     Param<"const ol_device_handle_t*", "Devices", "devices to include in the context", PARAM_IN>,
@@ -46,23 +45,21 @@ def olCreateContext : Function {
 def olDestroyContext : Function {
   let desc = "Destroy a context.";
   let details = [
-    "`olDestroyContext` releases `Context`. After a successful call the "
-    "handle is invalid and must not be used.",
     "Queues, programs, memory allocations and all other objects created in "
     "`Context` must be released before the call. An object that is not "
     "released is left in an undefined state and must not be used.",
     "`olDestroyContext` waits for work that is still pending on queues of "
     "`Context` that were already destroyed, and releases their backend "
     "resources.",
-    "If `olDestroyContext` fails, `Context` is not released. `Context` and "
-    "all objects created in it are left in an undefined state and must not "
-    "be used, including in another call to `olDestroyContext`.",
-    "`olDestroyContext` may be called concurrently with calls that operate "
-    "on other contexts. The caller must ensure that no other thread uses "
-    "`Context`, or any object created in it, during or after the call."
+    "If `olDestroyContext` fails, all objects created in `Context` are "
+    "left in an undefined state and must not be used.",
+    "The caller must ensure that no other thread uses an object created in "
+    "`Context` during or after the call."
   ];
+  let lifetime = Releases<"Context">;
+  let thread_safety = ThreadSafe;
   let params = [
-    Param<"ol_context_handle_t", "Context", "context to destroy", PARAM_IN>
+    Param<"ol_context_handle_t", "Context", "context to destroy", PARAM_IN_EXTERN_SYNC>
   ];
   let returns = [];
 }
@@ -87,9 +84,9 @@ def olGetContextInfo : Function {
     "`PropValue`. It must be at least the number of bytes that "
     "`olGetContextInfo` needs to store the value of `PropName`, which "
     "`olGetContextInfoSize` reports. A larger `PropSize` is accepted.",
-    "`ol_context_info_t` describes each property.",
-    "`olGetContextInfo` is thread safe."
+    "`ol_context_info_t` describes each property."
   ];
+  let thread_safety = ThreadSafe;
   let params = [
     Param<"ol_context_handle_t", "Context", "context to query", PARAM_IN>,
     Param<"ol_context_info_t", "PropName", "property to retrieve", PARAM_IN>,
@@ -116,9 +113,9 @@ def olGetContextInfoSize : Function {
   let details = [
     "`olGetContextInfoSize` writes to `PropSizeRet` the number of bytes that "
     "`olGetContextInfo` needs to return the property `PropName` of "
-    "`Context`.",
-    "`olGetContextInfoSize` is thread safe."
+    "`Context`."
   ];
+  let thread_safety = ThreadSafe;
   let params = [
     Param<"ol_context_handle_t", "Context", "context to query", PARAM_IN>,
     Param<"ol_context_info_t", "PropName", "property to query", PARAM_IN>,

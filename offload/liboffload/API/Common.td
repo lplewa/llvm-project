@@ -186,9 +186,9 @@ def olInit : Function {
     "The environment variables `OFFLOAD_TRACE` and "
     "`OFFLOAD_DISABLE_VALIDATION` are read when `olInit` initializes the "
     "library. Changes made afterwards are not seen until the library has been "
-    "shut down and initialized again.",
-    "`olInit` is thread safe."
+    "shut down and initialized again."
   ];
+  let thread_safety = ThreadSafe;
   let params = [
     Param<"const ol_init_args_t*", "InitArgs", "Optional configuration. NULL selects all platforms.", PARAM_IN_OPTIONAL>
   ];
@@ -216,12 +216,12 @@ def olShutDown : Function {
     "all submitted work has completed and release every object it created.",
     "An error reported by a platform while it shuts down is returned. The "
     "library shuts down regardless.",
-    "`olShutDown` is thread safe.",
     "If the process exits while the reference count is not zero, the library "
     "shuts itself down. Calls to `olShutDown` made after that succeed and do "
     "nothing, so a balancing call from an exit handler or static destructor "
     "is safe."
   ];
+  let thread_safety = ThreadSafe;
   let params = [];
   let returns = [
     Return<"OL_ERRC_UNINITIALIZED", [
@@ -251,9 +251,9 @@ def olRegisterShutdownCallback : Function {
     "`olShutDown`.",
     "Registrations belong to the current initialization of the library. If "
     "the library is shut down and initialized again, callbacks that already "
-    "ran are not run a second time.",
-    "`olRegisterShutdownCallback` is thread safe."
+    "ran are not run a second time."
   ];
+  let thread_safety = ThreadSafe;
   let params = [
     Param<"ol_shutdown_cb_t", "Callback", "the cleanup routine to call", PARAM_IN>,
     Param<"void *", "UserData", "a pointer that will be passed verbatim to the callback", PARAM_IN_OPTIONAL>,

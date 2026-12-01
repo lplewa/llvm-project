@@ -61,9 +61,10 @@ constexpr auto PrefixUpper = "OL";
 
 inline std::string
 MakeParamComment(const llvm::offload::tblgen::ParamRec &Param) {
-  return llvm::formatv("// {0}{1}{2} {3}", (Param.isIn() ? "[in]" : ""),
-                       (Param.isOut() ? "[out]" : ""),
-                       (Param.isOpt() ? "[optional]" : ""), Param.getDesc());
+  return llvm::formatv(
+      "// {0}{1}{2}{3} {4}", (Param.isIn() ? "[in]" : ""),
+      (Param.isOut() ? "[out]" : ""), (Param.isOpt() ? "[optional]" : ""),
+      (Param.isExternSync() ? "[externsync]" : ""), Param.getDesc());
 }
 
 inline std::string

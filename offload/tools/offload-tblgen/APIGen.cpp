@@ -87,7 +87,9 @@ static void ProcessFunction(const FunctionRec &F, raw_ostream &OS) {
   // Details starting with "- " are bullets, anything else is a paragraph.
   OS << "/// @details\n";
   bool PrevWasBullet = false;
-  for (auto [I, Detail] : llvm::enumerate(F.getDetails())) {
+  for (auto [I, D] : llvm::enumerate(F.getDetails())) {
+    std::string Str = D.Label.empty() ? D.Text : D.Label + ": " + D.Text;
+    StringRef Detail = Str;
     bool IsBullet = Detail.starts_with("- ");
     if (I > 0 && (!IsBullet || !PrevWasBullet))
       OS << "///\n";

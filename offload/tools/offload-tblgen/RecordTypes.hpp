@@ -10,6 +10,12 @@
 
 #include <string>
 
+#include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/FormatVariadic.h"
+#include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
 
 namespace llvm {
@@ -167,6 +173,7 @@ public:
   bool isIn() const { return getFlagBit(0); }
   bool isOut() const { return getFlagBit(1); }
   bool isOpt() const { return getFlagBit(2); }
+  bool isExternSync() const { return getFlagBit(3); }
 
   const Record *getRec() const { return rec; }
   std::optional<std::pair<StringRef, StringRef>> getRange() const {
@@ -220,6 +227,8 @@ public:
       rets.emplace_back(Ret);
     for (auto &Param : rec->getValueAsListOfDefs("params"))
       params.emplace_back(Param);
+    validateParagraphs();
+    validateThreadSafety();
   }
 
   std::string getParamStructName() const {
@@ -230,15 +239,112 @@ public:
   StringRef getClass() const { return rec->getValueAsString("api_class"); }
   const std::vector<ReturnRec> &getReturns() const { return rets; }
   const std::vector<ParamRec> &getParams() const { return params; }
-  std::vector<StringRef> getDetails() const {
-    return rec->getValueAsListOfStrings("details");
+  // A paragraph of the documentation of a function. A generated paragraph
+  // may be introduced by a label.
+  struct DetailRec {
+    std::string Label;
+    std::string Text;
+  };
+
+  // The details of the function, together with its predefined paragraphs
+  // sorted by their order: those below 1000 precede the details, the others
+  // follow them.
+  std::vector<DetailRec> getDetails() const {
+    std::vector<const Record *> Paragraphs =
+        rec->getValueAsListOfDefs("paragraphs");
+    llvm::sort(Paragraphs, [](const Record *A, const Record *B) {
+      return A->getValueAsInt("order") < B->getValueAsInt("order");
+    });
+
+    std::vector<DetailRec> Details;
+    auto Generate = [&](bool BeforeDetails) {
+      for (const Record *P : Paragraphs)
+        if ((P->getValueAsInt("order") < 1000) == BeforeDetails)
+          Details.push_back({P->getValueAsString("label").str(),
+                             expandParagraph(P->getValueAsString("text"))});
+    };
+    Generate(/*BeforeDetails=*/true);
+    for (StringRef D : rec->getValueAsListOfStrings("details"))
+      Details.push_back({"", D.str()});
+    Generate(/*BeforeDetails=*/false);
+    return Details;
   }
   std::vector<StringRef> getAnalogues() const {
     return rec->getValueAsListOfStrings("analogues");
   }
   bool isNodiscard() const { return rec->getValueAsBit("nodiscard"); }
 
+  // Whether the function declares a host synchronization contract.
+  bool isThreadSafetySpecified() const {
+    return rec->getValueAsDef("thread_safety")->getName() !=
+           "ThreadSafetyUnspecified";
+  }
+
 private:
+  const ParamRec *findParam(StringRef Name) const {
+    for (const ParamRec &P : params)
+      if (P.getName() == Name)
+        return &P;
+    return nullptr;
+  }
+
+  // Replace {func} in the text of a predefined paragraph.
+  std::string expandParagraph(StringRef Text) const {
+    std::string S = Text.str();
+    const StringRef Func = "{func}";
+    for (size_t Pos = 0; (Pos = S.find(Func.str(), Pos)) != std::string::npos;
+         Pos += getName().size())
+      S.replace(Pos, Func.size(), getName().str());
+    return S;
+  }
+
+  // The order of a predefined paragraph decides its position, so it must be
+  // unique within the function. The names a paragraph refers to must exist.
+  void validateParagraphs() const {
+    llvm::DenseSet<int64_t> Orders;
+    for (const Record *P : rec->getValueAsListOfDefs("paragraphs")) {
+      int64_t Order = P->getValueAsInt("order");
+      if (!Orders.insert(Order).second)
+        PrintFatalError(rec->getLoc(),
+                        "'" + getName() +
+                            "' has several documentation paragraphs with "
+                            "the order " +
+                            Twine(Order));
+      std::string Text = expandParagraph(P->getValueAsString("text"));
+      SmallVector<StringRef> Parts;
+      StringRef(Text).split(Parts, '`');
+      // The odd parts are the ones in backticks.
+      for (size_t I = 1; I < Parts.size(); I += 2)
+        if (!findParam(Parts[I]) && !rec->getRecords().getDef(Parts[I]))
+          PrintFatalError(rec->getLoc(),
+                          "documentation of '" + getName() + "' refers to '" +
+                              Parts[I] +
+                              "', which is neither one of its parameters nor "
+                              "a part of the API");
+    }
+  }
+
+  void validateThreadSafety() const {
+    for (const ParamRec &P : params) {
+      if (!P.isExternSync())
+        continue;
+      if (!isThreadSafetySpecified())
+        PrintFatalError(rec->getLoc(),
+                        "parameter '" + P.getName() + "' of '" + getName() +
+                            "' is externally synchronized, but the function "
+                            "does not specify thread_safety");
+      if (P.isOut())
+        PrintFatalError(rec->getLoc(),
+                        "output parameter '" + P.getName() + "' of '" +
+                            getName() + "' cannot be externally synchronized");
+      if (!P.isHandleType() && !P.isPointerType())
+        PrintFatalError(rec->getLoc(),
+                        "parameter '" + P.getName() + "' of '" + getName() +
+                            "' is externally synchronized, but is neither a "
+                            "handle nor a pointer");
+    }
+  }
+
   std::vector<ReturnRec> rets;
   std::vector<ParamRec> params;
 };

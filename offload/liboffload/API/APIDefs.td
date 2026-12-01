@@ -23,6 +23,10 @@ defvar PARAM_OUT = 0x2;
 defvar PARAM_OPTIONAL = 0x4;
 defvar PARAM_IN_OPTIONAL = !or(PARAM_IN, PARAM_OPTIONAL);
 defvar PARAM_OUT_OPTIONAL = !or(PARAM_OUT, PARAM_OPTIONAL);
+// Host access to the object the parameter identifies must be externally
+// synchronized, see ThreadSafety.
+defvar PARAM_EXTERN_SYNC = 0x8;
+defvar PARAM_IN_EXTERN_SYNC = !or(PARAM_IN, PARAM_EXTERN_SYNC);
 
 // Does the type end with '_handle_t'?
 class IsHandleType<string Type> {
@@ -56,11 +60,11 @@ class TypeInfo<string TypeEnum, string TypeSize> {
   string size = TypeSize;
 }
 
-class Param<string Type, string Name, string Desc, bits<3> Flags = 0> {
+class Param<string Type, string Name, string Desc, bits<4> Flags = 0> {
   string type = Type;
   string name = Name;
   string desc = Desc;
-  bits<3> flags = Flags;
+  bits<4> flags = Flags;
   Range range = Range<"", "">;
   TypeInfo type_info = TypeInfo<"", "">;
   bit IsHandle = IsHandleType<type>.ret;
@@ -69,13 +73,13 @@ class Param<string Type, string Name, string Desc, bits<3> Flags = 0> {
 }
 
 // A parameter whose range is described by other parameters in the function.
-class RangedParam<string Type, string Name, string Desc, bits<3> Flags, Range ParamRange> : Param<Type, Name, Desc, Flags> {
+class RangedParam<string Type, string Name, string Desc, bits<4> Flags, Range ParamRange> : Param<Type, Name, Desc, Flags> {
   let range = ParamRange;
 }
 
 // A parameter (normally of type void*) which has its pointee type and size
 // described by other parameters in the function.
-class TypeTaggedParam<string Type, string Name, string Desc, bits<3> Flags, TypeInfo ParamTypeInfo> : Param<Type, Name, Desc, Flags> {
+class TypeTaggedParam<string Type, string Name, string Desc, bits<4> Flags, TypeInfo ParamTypeInfo> : Param<Type, Name, Desc, Flags> {
   let type_info = ParamTypeInfo;
 }
 
@@ -166,15 +170,130 @@ class APIObject {
   string desc;
 }
 
+// A predefined paragraph of a function's documentation. A function gets it by
+// declaring the contract the paragraph describes, see Lifetime and
+// ThreadSafety, so that the same contract is worded the same everywhere.
+//
+// The predefined paragraphs of a function are emitted in ascending Order,
+// which must be unique within the function: those with an order below 1000
+// precede the function's details and the others follow them.
+//
+// In Text, {func} stands for the name of the function. A name in backticks
+// must be a parameter of the function or a part of the API. If Label is set,
+// it introduces the paragraph.
+//
+// Everything about these paragraphs is defined in this file. A new kind of
+// contract needs a class like Lifetime that produces its paragraphs, a field
+// for it in Function, and an entry in Function::paragraphs.
+class DocParagraph<int Order, string Text, string Label = ""> {
+  int order = Order;
+  string text = Text;
+  string label = Label;
+}
+
+// The lifetime contract of a function: what it does to the lifetime of an
+// object. The details of the function must not repeat it.
+class Lifetime {
+  list<DocParagraph> paragraphs = [];
+}
+
+// The function neither creates nor releases an object.
+def LifetimeNone : Lifetime;
+
+// The function creates an object, described by the noun Object, and returns it
+// to the caller, who owns it and releases it with the function Release.
+// Context optionally refers to the context the object is created in and must
+// not outlive, for example "`Context`" or "the context of `Queue`".
+class Creates<string Object, string Release, string Context = ""> : Lifetime {
+  let paragraphs = !listconcat(
+      [DocParagraph<1100,
+          "The caller owns the returned "#Object#" and must release it with a "
+          "subsequent call to `"#Release#"`.">],
+      !if(!empty(Context), []<DocParagraph>,
+          [DocParagraph<1200,
+              "If "#Context#" is destroyed first, the "#Object#" is left in "
+              "an undefined state and must not be used.">]));
+}
+
+// The function releases the object that the handle parameter Param identifies.
+// If the function fails, the object is left in an undefined state.
+class Releases<string Param> : Lifetime {
+  let paragraphs = [
+      DocParagraph<100,
+          "`{func}` releases `"#Param#"`. After a successful call the handle "
+          "is invalid and must not be used.">,
+      DocParagraph<1300,
+          "If `{func}` fails, `"#Param#"` is not released. It is left in an "
+          "undefined state and must not be used, including in another call to "
+          "`{func}`.">];
+}
+
+// The host synchronization contract of a function: whether host threads may
+// call it concurrently. It says nothing about object lifetime or about work
+// that is still running on a device; those belong in the function's details.
+class ThreadSafety {
+  // Used when no parameter of the function is flagged PARAM_EXTERN_SYNC.
+  list<DocParagraph> paragraphs = [];
+  // Used otherwise. {params} stands for the flagged parameters.
+  list<DocParagraph> extern_sync_paragraphs = [];
+}
+
+// The contract has not been established yet. Nothing is documented.
+def ThreadSafetyUnspecified : ThreadSafety;
+
+// The function may be called concurrently from multiple threads, with the same
+// or with different arguments. The exception is every parameter flagged
+// PARAM_EXTERN_SYNC: the caller must ensure that no other thread uses the
+// object it identifies while the call is in progress.
+def ThreadSafe : ThreadSafety {
+  let paragraphs = [
+      DocParagraph<1900, "This function is thread safe.",
+                   "Host synchronization">];
+  let extern_sync_paragraphs = [
+      DocParagraph<1900,
+          "This function is thread safe, except that host access to {params} "
+          "must be externally synchronized.", "Host synchronization">];
+}
+
+// Joins Names as a list in prose: "A", "A and B", "A, B and C".
+class ProseList<list<string> Names> {
+  string ret = !cond(
+      !empty(Names) : "",
+      !eq(!size(Names), 1) : !head(Names),
+      true : !interleave(!foreach(I, !range(!sub(!size(Names), 1)), Names[I]),
+                         ", ")#" and "#Names[!sub(!size(Names), 1)]);
+}
+
 class Function : APIObject {
   list<Param> params;
   list<Return> returns;
   list<string> details = [];
   list<string> analogues = [];
 
+  // Lifetime contract, see Lifetime.
+  Lifetime lifetime = LifetimeNone;
+
+  // Host synchronization contract. Parameters that the caller must synchronize
+  // are flagged PARAM_EXTERN_SYNC in params.
+  ThreadSafety thread_safety = ThreadSafetyUnspecified;
+
   // When set, the generated function declaration is marked with OL_NODISCARD
   // so the compiler warns if the returned result is ignored.
   bit nodiscard = 0;
+
+  // The predefined paragraphs of the function's documentation.
+  list<string> extern_sync_params = !foreach(P,
+      !filter(P, params, !ne(!and(PARAM_EXTERN_SYNC, P.flags), 0)),
+      "`"#P.name#"`");
+  list<DocParagraph> paragraphs = !listconcat(
+      lifetime.paragraphs,
+      !if(!empty(extern_sync_params), thread_safety.paragraphs,
+          !foreach(P, thread_safety.extern_sync_paragraphs,
+                   DocParagraph<P.order,
+                                !subst("{params}",
+                                       ProseList<extern_sync_params>.ret,
+                                       P.text),
+                                P.label>)));
 
   list<Return> defaults_merged = !foreach(D, DefaultReturns,
       Return<D.value, !if(!empty(ConditionsFor<D.value, returns>.ret),
