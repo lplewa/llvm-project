@@ -401,6 +401,15 @@ function(llvm_ExternalProject_Add name source_dir)
     set(verbose -DCMAKE_VERBOSE_MAKEFILE=ON)
   endif()
 
+  # Forward DLLVM_PARALLEL_*_JOBS
+  set(job_pool_args "")
+  foreach(kind COMPILE LINK TABLEGEN)
+    if(LLVM_PARALLEL_${kind}_JOBS)
+      list(APPEND job_pool_args
+        -DLLVM_PARALLEL_${kind}_JOBS=${LLVM_PARALLEL_${kind}_JOBS})
+    endif()
+  endforeach()
+
   if(CMAKE_GENERATOR MATCHES "Make")
     # Use the same FileLock for Unix Makefiles to serialize the main build with
     # EXTRA_TARGETS. This prevents concurrent make invocations from corrupting
@@ -436,6 +445,7 @@ function(llvm_ExternalProject_Add name source_dir)
                -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
                -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
                -DCMAKE_EXPORT_COMPILE_COMMANDS=1
+               ${job_pool_args}
                ${cmake_args}
                ${PASSTHROUGH_VARIABLES}
     CMAKE_CACHE_DEFAULT_ARGS ${CMAKE_CACHE_DEFAULT_ARGS}
